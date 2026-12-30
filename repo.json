@@ -5,7 +5,7 @@
   {
    "id": "com.livesafari.jinsb",
    "name": "LiveSafari",
-   "version": "1.0.4",
+   "version": "1.0",
    "author": "Unofficial port, original idea by Skitty",
    "description": "Turns the Safari icon into a real compass that points to magnetic north.",
    "section": "Home Screen",
