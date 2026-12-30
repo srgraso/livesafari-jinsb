@@ -48,7 +48,7 @@ The compass goes away if you close jinsb or respring. Open jinsb and inject agai
 
 ## Known limits
 
-- Beta. The current version was checked in a simulator; reports from real devices are welcome.
+- Beta. Confirmed by a user on an iPhone 14 with iOS 27.2.1 (version 0.5). Later versions were checked in a simulator; reports from other devices are welcome.
 - jinsb uses a kernel exploit, and some users have reported freezes and restarts. Make a backup first and use it at your own risk.
 - If the needle points the wrong way, move the iPhone in a figure eight to calibrate it.
 

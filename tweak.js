@@ -1,9 +1,10 @@
 // LiveSafari for jinsb - the Safari icon becomes a compass. Unofficial rewrite in JavaScript of the idea of
 // LiveSafari (Skitty) / LiveSafariReborn (shalamand3r). It carries no artwork: everything comes from the
-// icon that is already on this iPhone. Three cut-outs of its picture lie on top of it:
-//   1. mirrored left to right, cut to the shape of the needle: clean dial where the needle was (the dial is symmetric)
-//   2. a small round piece from beside the middle: covers the middle, where the needle and its mirror image cross
-//   3. the needle itself, which turns. The dial and its marks stay where they are.
+// icon that is already on this iPhone. Four cut-outs of its picture lie on top of it:
+//   1. mirrored left to right: the two quarters of the dial that hold the needle (and its shadow) are covered with the
+//      two clean ones. The dial is symmetric, so there is no seam.
+//   2, 3. the middle, upper and lower half, covered with clean pieces from its left and from its right
+//   4. the needle itself, which turns. The dial and its marks stay where they are.
 const SAFARI = "com.apple.mobilesafari", MAX_FACES = 3, REST = 45;
 let on = true, awake = false, faces = [], pending = [], lastAngle = null, resting = false;
 
@@ -63,6 +64,16 @@ function needlePath(x, y, length, hub, tip, angle) {
   path.closePath();
   return path;
 }
+// Pieces of a disc: [x, y, from, to] with the angles in degrees from the top.
+function piePath(radius, pieces) {
+  const path = cls("UIBezierPath").bezierPath();
+  for (const [x, y, from, to] of pieces) {
+    path.moveToPoint_([x, y]);
+    for (let i = 0; i <= 18; i++) { const a = (from + (to - from) * i / 18) * Math.PI / 180; path.addLineToPoint_([x + radius * Math.sin(a), y - radius * Math.cos(a)]); }
+    path.closePath();
+  }
+  return path;
+}
 function cut(view, path) {
   const mask = cls("CAShapeLayer").layer(); mask.setContentsScale_(device.scale || 3); mask.setPath_(path.CGPath());
   path.description();                                   // `path` lives until the layer holds its own copy
@@ -72,15 +83,15 @@ function draw(face, w, h) {
   const kept = face.image0 === "snapshot" && face.parts.length;          // a new one would show the turned needle
   const pic = kept ? { from: "snapshot", id: "snapshot" } : picture(face.image); if (!pic) return false;
   if (pic.id === face.image0 && face.size === w) return true;
-  const host = face.host, old = face.parts, parts = kept ? old : [pic.make(), pic.make(), pic.make()], [mirror, middle, needle] = parts;
-  const x = w / 2, y = h / 2, hub = percent("nhub", 5.7) * w, length = percent("nreach", 37) * w, shift = 0.203 * w, round = hub + 0.038 * w;
+  const host = face.host, old = face.parts, parts = kept ? old : [pic.make(), pic.make(), pic.make(), pic.make()], [mirror, upper, lower, needle] = parts;
+  const x = w / 2, y = h / 2, hub = percent("nhub", 5.7) * w, length = percent("nreach", 37) * w, shift = 0.196 * w, round = Math.min(hub + 0.03 * w, 0.1 * w);
   host.setFrame_([0, 0, w, h]);
   if (!kept) {
-    mirror.setFrame_([0, 0, w, h]); middle.setFrame_([-shift, 0, w, h]); needle.setFrame_([0, 0, w, h]);
+    mirror.setFrame_([0, 0, w, h]); upper.setFrame_([shift, 0, w, h]); lower.setFrame_([-shift, 0, w, h]); needle.setFrame_([0, 0, w, h]);
     mirror.layer().setValue_forKeyPath_(-1, "transform.scale.x");
   }
-  cut(mirror, needlePath(x, y, length + 0.014 * w, hub + 0.014 * w, 0.022 * w, -REST));           // (mirrored as well)
-  cut(middle, cls("UIBezierPath").bezierPathWithOvalInRect_([x + shift - round, y - round, 2 * round, 2 * round]));
+  cut(mirror, piePath(0.385 * w, [[x, y, -90, 0], [x, y, 90, 180]]));       // (it is mirrored: these are the clean quarters)
+  cut(upper, piePath(round, [[x - shift, y, -90, 90]])); cut(lower, piePath(round, [[x + shift, y, 90, 270]]));
   cut(needle, needlePath(x, y, length, hub, 0.012 * w, REST));
   if (!kept) {
     face.layer = needle.layer(); face.layer.setValue_forKeyPath_(face.angle * Math.PI / 180, "transform.rotation.z"); face.t0 = 0;
@@ -96,7 +107,7 @@ const current = () => resting || lastAngle === null ? REST : lastAngle;
 // The needle of the icon points to the upper right (REST) by itself, so at REST the icon looks as it always does.
 // The needle hangs on a critically damped spring that Core Animation runs at the full frame rate. A new heading takes
 // over at the position and the speed the needle has at that moment, so it never stops between two readings.
-const RESPONSE = { Smooth: 7, Normal: 11, Fast: 18 };
+const RESPONSE = { Smooth: 10, Normal: 18, Fast: 28 };
 const stiffness = () => RESPONSE[pref("response")] || RESPONSE.Normal;
 function motionOf(face) {                               // where the needle is now, and its speed (degrees, per second)
   if (!face.t0) return [face.angle, 0];
@@ -119,7 +130,12 @@ function turn(face, degrees, now) {
     face.t0 = Date.now(); face.from = from; face.speed = speed;
   }
   face.angle = target;
-  layer.setValue_forKeyPath_(target * Math.PI / 180, "transform.rotation.z");
+  if (now) settle(face); else if (!face.unsettled) face.unsettled = Date.now();
+}
+// The layer's own angle shows only when the animation is over or was removed, so it need not follow every reading.
+function settle(face) {
+  face.unsettled = 0;
+  face.layer.setValue_forKeyPath_(face.angle * Math.PI / 180, "transform.rotation.z");
 }
 
 // ---------------- placing the compass on an icon ----------------
@@ -135,7 +151,7 @@ function attach(iconView) {
     const host = cls("UIView").alloc().initWithFrame_([0, 0, 1, 1]);
     host.setUserInteractionEnabled_(false); host.setClipsToBounds_(true);
     whenGone(host, "removeFromSuperview", 0);           // SpringBoard's own icon is back if the app goes away
-    face = { host, key: null, iconView: null, image: null, parts: [], image0: null, size: 0, layer: null, angle: 0, move: null, w: 0, t0: 0, from: 0, speed: 0, style: null };
+    face = { host, key: null, iconView: null, image: null, parts: [], image0: null, size: 0, layer: null, angle: 0, move: null, w: 0, t0: 0, from: 0, speed: 0, unsettled: 0, style: null };
     faces.push(face);
   }
   face.image = image; resetDial(face);
@@ -201,30 +217,63 @@ const motion = {                                        // in case the first one
       this.object = sensorClass("CMMotionManager", "CoreMotion").alloc().init();
       whenGone(this.object, "stopDeviceMotionUpdates", 0);
     }
-    this.object.setDeviceMotionUpdateInterval_(0.03);
+    this.object.setDeviceMotionUpdateInterval_(1 / 60);
     this.object.startDeviceMotionUpdatesUsingReferenceFrame_(4);        // x axis = magnetic north
   },
   stop() { if (this.object) this.object.stopDeviceMotionUpdates(); },
   read() { return this.object.valueForKeyPath_("deviceMotion.heading"); },
   valid() { return true; },
 };
+// Both start together and the first one that gives a heading is used at once. CoreMotion also uses the gyroscope and is
+// smoother: it takes over as soon as it agrees with the other one.
 const sensors = [compass, motion];
-let sensor = 0, silent = 0, works = false, visible = true, hidden = 0, checked = 0, trusted = true;
+let chosen = null, trial = 0, agreed = 0, lastMove = 0, turnNo = 0, silent = 0, visible = true, hidden = 0, checked = 0, trusted = true;
+function wake() {
+  if (awake) return;
+  awake = true; silent = 0; checked = 0;
+  trial = 0;
+  for (const s of chosen ? [chosen] : sensors) attempt(s.name + " start", () => s.start());
+}
+function sleep() {
+  if (!awake) return;
+  awake = false;
+  for (const s of chosen && !trial ? [chosen] : sensors) attempt(s.name + " stop", () => s.stop());
+}
+const good = h => typeof h === "number" && isFinite(h) && h >= 0;
+const read = s => s.object ? attempt(s.name + " read", () => s.read(), null) : null;
+function choose() {
+  for (const s of sensors) {
+    const h = read(s); if (!good(h) || !attempt("accuracy", () => s.valid(), true)) continue;
+    chosen = s; log("heading from", s.name + ":", h);
+    if (s === motion) attempt(compass.name + " stop", () => compass.stop());
+    else { trial = Date.now(); agreed = 0; }
+    return h;
+  }
+  return null;
+}
 
-function wake() { if (awake) return; awake = true; silent = 0; checked = 0; attempt(sensors[sensor].name + " start", () => sensors[sensor].start()); }
-function sleep() { if (!awake) return; awake = false; attempt(sensors[sensor].name + " stop", () => sensors[sensor].stop()); }
-
+function compare(h) {                                   // CoreLocation is in use: is CoreMotion ready, and does it agree?
+  const m = read(motion); let end = Date.now() - trial > 5000;
+  if (good(m)) { const d = Math.abs(m - h) % 360; agreed = Math.min(d, 360 - d) < 20 ? agreed + 1 : 0; }
+  if (agreed >= 5) { end = true; chosen = motion; log("heading from", motion.name + ":", m); }
+  if (!end) return;
+  const other = chosen === motion ? compass : motion; trial = 0;
+  attempt(other.name + " stop", () => other.stop());
+}
 function tick() {
   if (!on || !awake || !visible) return;
-  const h = attempt(sensors[sensor].name + " read", () => sensors[sensor].read(), null);
-  if (typeof h !== "number" || !isFinite(h) || h < 0) { silent++; return; }
+  const t = Date.now();
+  for (const f of faces) if (f.key !== null && f.unsettled && (t - f.unsettled > 1000 || t - lastMove > 200)) attempt("settle", () => settle(f));
+  if (t - lastMove > 1500 && turnNo++ % 4) return;      // the iPhone lies still: read less often
+  const h = chosen ? read(chosen) : choose();
+  if (!good(h)) { silent++; return; }
+  if (trial) compare(h);
   const angle = -h;
-  if (lastAngle !== null) { const d = Math.abs(angle - lastAngle) % 360; if (Math.min(d, 360 - d) < 0.5) { silent = 0; return; } }
-  if (Date.now() - checked > 1000) { checked = Date.now(); trusted = attempt("accuracy", () => sensors[sensor].valid(), true); }
+  if (lastAngle !== null) { const d = Math.abs(angle - lastAngle) % 360; if (Math.min(d, 360 - d) < 0.4) { silent = 0; return; } }
+  if (Date.now() - checked > 1000) { checked = Date.now(); trusted = attempt("accuracy", () => chosen.valid(), true); }
   if (!trusted) return;
   silent = 0;
-  if (!works) { works = true; log("heading from", sensors[sensor].name + ":", h); }
-  lastAngle = angle;
+  lastAngle = angle; lastMove = t;
   for (const f of faces) if (f.key !== null) attempt("turn", () => turn(f, angle));
 }
 
@@ -238,7 +287,7 @@ const saving = () => !!pref("lowpower") && cls("NSProcessInfo").processInfo().is
 function rest(yes) {                                    // paused to save power: the needle goes to its usual place
   if (resting === yes) return;
   resting = yes;
-  for (const f of faces) if (f.key !== null) attempt("turn", () => turn(f, current()));
+  for (const f of faces) if (f.key !== null) attempt("turn", () => { turn(f, current()); if (f.unsettled) settle(f); });
 }
 function seen() {
   if (hasFront && app._accessibilityFrontMostApplication()) return false;
@@ -249,6 +298,7 @@ let restyle = false;                                    // back on the home scre
 function look() { if (on) visible = attempt("visibility", seen, true); }
 function watch() {
   if (!on) return;
+  for (const f of faces) if (f.key !== null && f.unsettled) attempt("settle", () => settle(f));       // (an animation lasts two seconds)
   look();
   if (!visible) {                                       // the sensor stays on a little longer: coming back is instant then
     if (++hidden > 20 || attempt("lock", locked, false)) sleep();
@@ -284,14 +334,14 @@ function watch() {
   const save = attempt("low power", saving, false); rest(save);
   if (save) { sleep(); return; }
   wake();
-  if (silent > 5 * rate()) {                  // five seconds without a value: the other sensor
-    log("no heading from", sensors[sensor].name); sleep(); sensor = 1 - sensor; works = false; wake();
+  if (chosen && silent > rate()) {                  // it has gone quiet: try both again
+    log("no heading from", chosen.name); sleep(); chosen = null; wake();
   }
 }
 
 // ---------------- start, settings, switch ----------------
 const shape = () => pref("nhub") + "/" + pref("nreach");
-const rate = () => Math.min(30, Math.max(5, Number(pref("hz")) || 15));
+const rate = () => Math.min(60, Math.max(10, Number(pref("reads")) || 30));
 let stopTick = null, usedRate = 0, usedShape = shape();
 function setRate() {
   if (usedRate === rate()) return;
@@ -301,7 +351,7 @@ function setRate() {
 setRate();
 attempt("start", watch);
 every(1, watch);
-every(0.25, () => { if (awake) look(); });
+every(0.25, () => { const before = visible; look(); if (visible && !before) attempt("watch", watch); });     // back on the home screen: at once
 onPrefs(() => { setRate(); if (shape() === usedShape) return; usedShape = shape();
   for (const f of faces) if (f.key !== null) attempt("shape", () => { f.size = 0; place(f); });
 });
