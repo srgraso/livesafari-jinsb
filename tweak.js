@@ -3,7 +3,8 @@
 // icon that is already on this iPhone. Four cut-outs of its picture lie on top of it:
 //   1. mirrored left to right: the two quarters of the dial that hold the needle (and its shadow) are covered with the
 //      two clean ones. The dial is symmetric, so there is no seam.
-//   2, 3. the middle, upper and lower half, covered with clean pieces from its left and from its right
+//   2, 3. the middle, upper and lower half: a narrow clean strip of the dial, from the left and from the right of it,
+//      stretched sideways. The colour of the dial changes only from top to bottom, so nothing of the shadow is left.
 //   4. the needle itself, which turns. The dial and its marks stay where they are.
 const SAFARI = "com.apple.mobilesafari", MAX_FACES = 3, REST = 45;
 let on = true, awake = false, faces = [], pending = [], lastAngle = null, resting = false;
@@ -84,15 +85,16 @@ function draw(face, w, h) {
   const pic = kept ? { from: "snapshot", id: "snapshot" } : picture(face.image); if (!pic) return false;
   if (pic.id === face.image0 && face.size === w) return true;
   const host = face.host, old = face.parts, parts = kept ? old : [pic.make(), pic.make(), pic.make(), pic.make()], [mirror, upper, lower, needle] = parts;
-  const x = w / 2, y = h / 2, hub = percent("nhub", 5.7) * w, length = percent("nreach", 37) * w, shift = 0.19 * w;
+  const x = w / 2, y = h / 2, hub = percent("nhub", 5.7) * w, length = percent("nreach", 37) * w, away = 0.2 * w, middle = 0.2 * w, stretch = 8;
   host.setFrame_([0, 0, w, h]);
   if (!kept) {
-    mirror.setFrame_([0, 0, w, h]); upper.setFrame_([shift, 0, w, h]); lower.setFrame_([-shift, 0, w, h]); needle.setFrame_([0, 0, w, h]);
+    mirror.setFrame_([0, 0, w, h]); upper.setFrame_([0, 0, w, h]); lower.setFrame_([0, 0, w, h]);
+    upper.setCenter_([x + away * stretch, y]); lower.setCenter_([x - away * stretch, y]);       // the strip lands in the middle
+    for (const v of [upper, lower]) v.layer().setValue_forKeyPath_(stretch, "transform.scale.x"); needle.setFrame_([0, 0, w, h]);
     mirror.layer().setValue_forKeyPath_(-1, "transform.scale.x");
   }
   cut(mirror, piePath(0.385 * w, [[x, y, -90, 0], [x, y, 90, 180]]));       // (it is mirrored: these are the clean quarters)
-  // taller than wide: the shadow of the hub falls downwards
-  cut(upper, piePath(0.1 * w, [[x - shift, y, -90, 90]], 0.18 * w)); cut(lower, piePath(0.1 * w, [[x + shift, y, 90, 270]], 0.18 * w));
+  cut(upper, piePath(middle / stretch, [[x - away, y, -90, 90]], middle)); cut(lower, piePath(middle / stretch, [[x + away, y, 90, 270]], middle));
   cut(needle, needlePath(x, y, length, hub, 0.012 * w, REST));
   if (!kept) {
     face.layer = needle.layer(); face.layer.setValue_forKeyPath_(face.angle * Math.PI / 180, "transform.rotation.z"); face.t0 = 0;
