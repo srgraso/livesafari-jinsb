@@ -65,11 +65,11 @@ function needlePath(x, y, length, hub, tip, angle) {
   return path;
 }
 // Pieces of a disc: [x, y, from, to] with the angles in degrees from the top.
-function piePath(radius, pieces) {
+function piePath(radius, pieces, height = radius) {        // (`height`: the vertical radius)
   const path = cls("UIBezierPath").bezierPath();
   for (const [x, y, from, to] of pieces) {
     path.moveToPoint_([x, y]);
-    for (let i = 0; i <= 18; i++) { const a = (from + (to - from) * i / 18) * Math.PI / 180; path.addLineToPoint_([x + radius * Math.sin(a), y - radius * Math.cos(a)]); }
+    for (let i = 0; i <= 18; i++) { const a = (from + (to - from) * i / 18) * Math.PI / 180; path.addLineToPoint_([x + radius * Math.sin(a), y - height * Math.cos(a)]); }
     path.closePath();
   }
   return path;
@@ -84,14 +84,15 @@ function draw(face, w, h) {
   const pic = kept ? { from: "snapshot", id: "snapshot" } : picture(face.image); if (!pic) return false;
   if (pic.id === face.image0 && face.size === w) return true;
   const host = face.host, old = face.parts, parts = kept ? old : [pic.make(), pic.make(), pic.make(), pic.make()], [mirror, upper, lower, needle] = parts;
-  const x = w / 2, y = h / 2, hub = percent("nhub", 5.7) * w, length = percent("nreach", 37) * w, shift = 0.196 * w, round = Math.min(hub + 0.03 * w, 0.1 * w);
+  const x = w / 2, y = h / 2, hub = percent("nhub", 5.7) * w, length = percent("nreach", 37) * w, shift = 0.19 * w;
   host.setFrame_([0, 0, w, h]);
   if (!kept) {
     mirror.setFrame_([0, 0, w, h]); upper.setFrame_([shift, 0, w, h]); lower.setFrame_([-shift, 0, w, h]); needle.setFrame_([0, 0, w, h]);
     mirror.layer().setValue_forKeyPath_(-1, "transform.scale.x");
   }
   cut(mirror, piePath(0.385 * w, [[x, y, -90, 0], [x, y, 90, 180]]));       // (it is mirrored: these are the clean quarters)
-  cut(upper, piePath(round, [[x - shift, y, -90, 90]])); cut(lower, piePath(round, [[x + shift, y, 90, 270]]));
+  // taller than wide: the shadow of the hub falls downwards
+  cut(upper, piePath(0.1 * w, [[x - shift, y, -90, 90]], 0.18 * w)); cut(lower, piePath(0.1 * w, [[x + shift, y, 90, 270]], 0.18 * w));
   cut(needle, needlePath(x, y, length, hub, 0.012 * w, REST));
   if (!kept) {
     face.layer = needle.layer(); face.layer.setValue_forKeyPath_(face.angle * Math.PI / 180, "transform.rotation.z"); face.t0 = 0;
