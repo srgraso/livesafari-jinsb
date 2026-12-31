@@ -50,6 +50,7 @@ The compass goes away if you close jinsb or respring. Open jinsb and inject agai
 
 - Confirmed on an iPhone 14 with iOS 27.2.1. It has not been confirmed on other devices yet; reports are welcome.
 - jinsb uses a kernel exploit, and some users have reported freezes and restarts. Make a backup first and use it at your own risk.
+- Since version 1.1 LiveSafari uses no hooks, because Larp and other tools based on lara-f2 take over the exception port that jinsb hooks need. Other jinsb tweaks that use hooks can still make SpringBoard crash next to those tools.
 - If the needle points the wrong way, move the iPhone in a figure eight to calibrate it.
 
 ## Files

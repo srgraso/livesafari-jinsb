@@ -7,7 +7,7 @@
 //      stretched sideways. The colour of the dial changes only from top to bottom, so nothing of the shadow is left.
 //   4. the needle itself, which turns. The dial and its marks stay where they are.
 const SAFARI = "com.apple.mobilesafari", MAX_FACES = 3, REST = 45;
-let on = true, awake = false, faces = [], pending = [], lastAngle = null, resting = false;
+let on = true, awake = false, faces = [], lastAngle = null, resting = false;
 
 // A failure in one step is logged once and does not stop the rest.
 const told = {};
@@ -175,19 +175,13 @@ function scan() {
   const kind = cls("SBIconView");
   for (const list of views("SBIconListView")) for (const v of list.subviews()) if (v.isKindOfClass_(kind)) consider(v);
 }
-function flush() { const list = pending; pending = []; list.forEach(consider); }
-// Icon views are used again for other icons (pages, App Library).
-hook("SBIconView", "setIcon:", (self, orig, icon) => {
-  orig();
-  if (!on) return;
-  if (attempt("setIcon", () => isSafari(icon), false)) {
-    pending.push(self);
-    if (pending.length === 1) after(0.1, flush);        // (watch does it too: a timer is dropped while the tweak is off)
-  } else if (faces.some(f => f.key !== null)) {
-    const key = self.hash(), face = faces.find(f => f.key === key);
-    if (face) detach(face);
-  }
-});
+// No hook on purpose. A hook makes SpringBoard's main thread stop and wait for an answer through its exception port, and
+// other tools that work in SpringBoard from outside (Larp, lara-f2, Cyanide) put a port of their own in that place: the
+// next hooked call then has nobody to answer it and SpringBoard hangs or crashes. So the icons are looked at instead.
+// Icon views are used again for other icons (pages, App Library): such a view must lose its compass soon.
+function check() {
+  for (const f of faces) if (f.key !== null) attempt("check", () => { if (!isSafari(f.iconView.icon())) { detach(f); wait = 0; misses = 0; } });
+}
 
 // ---------------- the heading ----------------
 function sensorClass(name, framework) {
@@ -293,10 +287,11 @@ function rest(yes) {                                    // paused to save power:
   for (const f of faces) if (f.key !== null) attempt("turn", () => { turn(f, current()); if (f.unsettled) settle(f); });
 }
 function seen() {
-  if (hasFront && app._accessibilityFrontMostApplication()) return false;
+  if (hasFront && app._accessibilityFrontMostApplication()) { dark = false; return false; }
   return !locked();
 }
-const locked = () => hasLock && lock.isUILocked();
+let dark = false;
+const locked = () => dark = !!(hasLock && lock.isUILocked());
 let restyle = false;                                    // back on the home screen: the icons may look different now
 function look() { if (on) visible = attempt("visibility", seen, true); }
 function watch() {
@@ -307,15 +302,13 @@ function watch() {
     if (++hidden > 20 || attempt("lock", locked, false)) sleep();
     return;
   }
-  if (hidden) { hidden = 0; restyle = true; }
-  if (pending.length) flush();
+  if (hidden) { hidden = 0; restyle = true; wait = 0; misses = 0; }
+  check();
   beats++;
   let shown = false;
   for (const f of faces) {
     if (f.key === null) continue;
     attempt("watch", () => {
-      if (!isSafari(f.iconView.icon())) { detach(f); return; }
-      if (f.key === null) return;                       // the hook has taken it off in the meantime
       if (!f.image.window() && f.iconView.window()) { const v = f.iconView; detach(f); attach(v); if (f.key === null) return; }     // the icon has a new image view
       if (!f.host.superview()) { f.image.addSubview_(f.host); awake = false; }   // SpringBoard had taken it off by itself (whenGone)
       if (f.image.window()) {
@@ -353,14 +346,20 @@ function setRate() {
 }
 setRate();
 attempt("start", watch);
-every(1, watch);
-every(0.25, () => { const before = visible; look(); if (visible && !before) attempt("watch", watch); });     // back on the home screen: at once
+every(1, () => { if (awake || visible) watch(); });
+let quarter = 0;
+every(0.25, () => {
+  if (!on || (!awake && ++quarter % (dark ? 4 : 2))) return;       // asleep (in an app for a while, or locked): less often is enough
+  const before = visible; look();
+  if (visible && !before) attempt("watch", watch);      // back on the home screen: at once
+  else if (visible) check();
+});
 onPrefs(() => { setRate(); if (shape() === usedShape) return; usedShape = shape();
   for (const f of faces) if (f.key !== null) attempt("shape", () => { f.size = 0; place(f); });
 });
 onSwitch(state => {
   on = state;
-  pending = []; wait = 0; misses = 0;
+  wait = 0; misses = 0;
   if (on) { attempt("start", watch); }
   else { sleep(); for (const f of faces) attempt("remove", () => detach(f)); }
 });
