@@ -25,6 +25,19 @@ A jailbreak is not needed. This is not a `.deb`, so it does not work in Sileo or
 
 The compass goes away if you close jinsb or respring. Open jinsb and inject again to bring it back.
 
+## Larp, lara-f2 and Cyanide (beta)
+
+These apps have their own script format, called RepoTweaks, so there is a separate version for them. Add this source in **RepoTweaks**:
+
+```
+https://raw.githubusercontent.com/srgraso/livesafari-jinsb/main/larp.json
+```
+
+- It has been tested in a simulator only, not on a device yet.
+- Use this version or the jinsb one, never both at the same time.
+- The needle follows only while the app keeps running in the background.
+- Respring to remove it.
+
 ## Update
 
 1. Pull down in **Sources** and tap **Update**.
@@ -57,6 +70,7 @@ The compass goes away if you close jinsb or respring. Open jinsb and inject agai
 
 - `repo.json`: the source that jinsb reads, with the tweak inside
 - `tweak.js`: the same code, easy to read
+- `larp.json` and `larp.js`: the source and the script for Larp, lara-f2 and Cyanide
 
 ## Credits
 

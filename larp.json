@@ -1,0 +1,16 @@
+{
+  "repoName": "LiveSafari",
+  "author": "srgraso",
+  "tweaks": [
+    {
+      "id": "com.livesafari.repotweaks",
+      "name": "LiveSafari (beta)",
+      "description": "Turns the Safari icon into a compass that points to magnetic north. Only the needle moves. Do not use it together with the jinsb version. Respring to remove it.",
+      "version": "0.1.0",
+      "author": "Unofficial port, original idea by Skitty",
+      "symbol": "safari",
+      "minIOS": "27.0",
+      "scriptURL": "https://raw.githubusercontent.com/srgraso/livesafari-jinsb/main/larp.js"
+    }
+  ]
+}
