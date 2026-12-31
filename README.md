@@ -37,7 +37,20 @@ The compass goes away if you close jinsb or respring. Open jinsb and inject agai
 | Needle | How the needle follows you: Smooth, Normal or Fast |
 | Readings per second | How often the compass is read |
 | Needle width, Needle length | Adjust the cut-out if the needle does not fit your icon |
+| Leave themed icons alone | Shows no compass on a Safari icon that a theme has changed |
 | Pause in Low Power Mode | Stops the compass and returns the needle to its usual place |
+
+## Use with other tweaks
+
+LiveSafari is made to run next to other jinsb tweaks, from any source:
+
+- It uses no hooks and changes only the Safari icon.
+- If a theme gives Safari another picture, LiveSafari leaves that icon alone and comes back when the theme is gone. Turn off **Leave themed icons alone** if the Safari icon of your theme is a compass like the original.
+- It follows changes of icon size, shape, dark mode and layout.
+- It never uses more than about a quarter of the time of the connection that all tweaks share.
+- If many errors happen in a row, it removes the compass and rests. After several times it stops by itself.
+
+It cannot prevent conflicts between two other tweaks.
 
 ## What is different from the original
 

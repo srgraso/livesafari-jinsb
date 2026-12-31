@@ -9,12 +9,27 @@
 const SAFARI = "com.apple.mobilesafari", MAX_FACES = 3, REST = 45;
 let on = true, awake = false, faces = [], lastAngle = null, resting = false;
 
-// A failure in one step is logged once and does not stop the rest.
+// A failure in one step is logged once and does not stop the rest. Many of them in a short time mean that something is
+// wrong with SpringBoard or with another tweak: then this tweak takes its things away and rests, and in the end stops.
 const told = {};
+let faults = [], restUntil = 0, rests = 0;
 function attempt(what, fn, otherwise) {
   try { return fn(); }
-  catch (e) { if (!told[what]) { told[what] = true; log(what + ":", String(e)); } return otherwise; }
+  catch (e) {
+    if (!told[what]) { told[what] = true; log(what + ":", String(e)); }
+    const t = Date.now(); faults = faults.filter(x => t - x < 10000); faults.push(t);
+    if (faults.length >= 12 && t > restUntil) retreat(t);
+    return otherwise;
+  }
 }
+function retreat(t) {
+  faults = []; restUntil = ++rests > 3 ? Infinity : t + 30000 * rests;
+  log(rests > 3 ? "too many errors: stopped. Turn the tweak off and on to try again" : "too many errors: resting for " + 30 * rests + " s");
+  awake = false;
+  for (const s of sensors) try { s.stop(); } catch (e) {}
+  for (const f of faces) try { if (f.key !== null) detach(f); } catch (e) {}
+}
+const ready = () => on && Date.now() >= restUntil;
 const can = (obj, selector) => !!obj && obj.respondsToSelector_(selector);
 
 // ---------------- finding the icon ----------------
@@ -35,6 +50,28 @@ function imageView(iconView) {
   }
   return null;
 }
+
+// Has another tweak given the icon a different picture? That one is no compass that could be taken apart, so it is left
+// alone. Known by what it looks like, not by the name of a tweak: an override image of the icon view, or a plain image
+// view laid over the whole icon (SpringBoard uses classes of its own there).
+function themed(iconView, image) {
+  if (pref("aside") === false) return false;
+  if (can(iconView, "overrideImage") && iconView.overrideImage()) return true;
+  const plain = cls("UIImageView"), w = image.bounds()[2];
+  for (const v of image.subviews()) if (v.isMemberOfClass_(plain) && !v.isHidden() && v.bounds()[2] >= 0.7 * w) return true;
+  return false;
+}
+let aside = [];                                         // Safari icons with a theme on them: { iconView, image }
+function checkAside() {
+  aside = aside.filter(a => attempt("aside", () => {
+    if (!isSafari(a.iconView.icon())) return false;
+    if (themed(a.iconView, a.image)) return true;
+    later(a.iconView); return false;
+  }, false));
+}
+// Put the compass on anew, a moment later: by then the old one is off the screen and not in the new picture.
+function later(iconView) { after(0.25, () => { if (ready()) consider(iconView); }); }
+function redo(face) { const v = face.iconView; detach(face); later(v); }
 
 // ---------------- the dial ----------------
 const resetDial = f => { f.image0 = null; f.size = 0; };
@@ -145,22 +182,28 @@ function settle(face) {
 function place(face) {
   const b = face.image.bounds(); return b[2] > 0 && b[3] > 0 && draw(face, b[2], b[3]);
 }
+const styleOf = image => can(image, "traitCollection") ? image.traitCollection().userInterfaceStyle() : null;
+const editingOf = v => can(v, "isEditing") ? !!v.isEditing() : false;
 function attach(iconView) {
   const key = iconView.hash(); if (faces.some(f => f.key === key)) return;
   let face = faces.find(f => f.key === null);
   if (!face && faces.length >= MAX_FACES) return;
   const image = imageView(iconView); if (!image) { log("no image view in", iconView); return; }
+  if (themed(iconView, image)) {
+    if (!aside.some(a => a.iconView.hash() === key)) { aside.push({ iconView, image }); log("another tweak has changed the Safari icon: no compass on it"); }
+    return;
+  }
   if (!face) {
     const host = cls("UIView").alloc().initWithFrame_([0, 0, 1, 1]);
     host.setUserInteractionEnabled_(false); host.setClipsToBounds_(true);
     whenGone(host, "removeFromSuperview", 0);           // SpringBoard's own icon is back if the app goes away
-    face = { host, key: null, iconView: null, image: null, parts: [], image0: null, size: 0, layer: null, angle: 0, move: null, w: 0, t0: 0, from: 0, speed: 0, unsettled: 0, style: null };
+    face = { host, key: null, iconView: null, image: null, parts: [], image0: null, size: 0, layer: null, angle: 0, move: null, w: 0, t0: 0, from: 0, speed: 0, unsettled: 0, style: null, editing: false, lost: 0 };
     faces.push(face);
   }
   face.image = image; resetDial(face);
   if (!place(face)) { face.image = null; log("no picture of the icon in", image); return; }
   image.addSubview_(face.host); turn(face, current(), true);     // a face used before still has its old angle
-  face.key = key; face.iconView = iconView;
+  face.key = key; face.iconView = iconView; face.style = styleOf(image); face.editing = editingOf(iconView); face.lost = 0;
   log("compass on the Safari icon");
 }
 function detach(face) {
@@ -258,8 +301,13 @@ function compare(h) {                                   // CoreLocation is in us
   attempt(other.name + " stop", () => other.stop());
 }
 function tick() {
-  if (!on || !awake || !visible) return;
-  const t = Date.now();
+  if (!ready() || !awake || !visible) return;
+  const t = Date.now(); if (t < notBefore) return;
+  try { read1(t); }
+  finally { notBefore = Date.now() + 3 * (Date.now() - t); }        // never more than a quarter of the time: the other tweaks use the same connection
+}
+let notBefore = 0;
+function read1(t) {
   for (const f of faces) if (f.key !== null && f.unsettled && (t - f.unsettled > 1000 || t - lastMove > 200)) attempt("settle", () => settle(f));
   if (t - lastMove > 1500 && turnNo++ % 4) return;      // the iPhone lies still: read less often
   const h = chosen ? read(chosen) : choose();
@@ -293,9 +341,9 @@ function seen() {
 let dark = false;
 const locked = () => dark = !!(hasLock && lock.isUILocked());
 let restyle = false;                                    // back on the home screen: the icons may look different now
-function look() { if (on) visible = attempt("visibility", seen, true); }
+function look() { if (ready()) visible = attempt("visibility", seen, true); }
 function watch() {
-  if (!on) return;
+  if (!ready()) return;
   for (const f of faces) if (f.key !== null && f.unsettled) attempt("settle", () => settle(f));       // (an animation lasts two seconds)
   look();
   if (!visible) {                                       // the sensor stays on a little longer: coming back is instant then
@@ -303,19 +351,23 @@ function watch() {
     return;
   }
   if (hidden) { hidden = 0; restyle = true; wait = 0; misses = 0; }
-  check();
+  check(); checkAside();
   beats++;
   let shown = false;
   for (const f of faces) {
     if (f.key === null) continue;
     attempt("watch", () => {
       if (!f.image.window() && f.iconView.window()) { const v = f.iconView; detach(f); attach(v); if (f.key === null) return; }     // the icon has a new image view
-      if (!f.host.superview()) { f.image.addSubview_(f.host); awake = false; }   // SpringBoard had taken it off by itself (whenGone)
+      if (!f.host.superview()) {                        // taken off by SpringBoard (whenGone) or by another tweak
+        if (++f.lost > 5) { log("the compass is taken off again and again: another tweak uses this icon"); detach(f); wait = 60; return; }
+        f.image.addSubview_(f.host); awake = false;
+      }
       if (f.image.window()) {
         shown = true;
-        // light, dark or tinted icons: the picture changes. Asking for it can be slow, so only when there is a reason.
-        const style = beats % 3 || !can(f.image, "traitCollection") ? f.style : f.image.traitCollection().userInterfaceStyle();
-        if (restyle || style !== f.style) { f.style = style; place(f); }
+        // Another look (light, dark, tinted, after editing), another size, a theme: start again with the new picture.
+        const editing = editingOf(f.iconView), ended = f.editing && !editing; f.editing = editing;
+        const w = f.image.bounds()[2];
+        if (themed(f.iconView, f.image) || ended || Math.abs(w - f.size) > 0.5 || ((restyle || beats % 3 === 0) && styleOf(f.image) !== f.style)) { redo(f); wait = Math.max(wait, 1); }
       }
     });
   }
@@ -336,7 +388,7 @@ function watch() {
 }
 
 // ---------------- start, settings, switch ----------------
-const shape = () => pref("nhub") + "/" + pref("nreach");
+const shape = () => pref("nhub") + "/" + pref("nreach") + "/" + pref("aside");
 const rate = () => Math.min(60, Math.max(10, Number(pref("reads")) || 30));
 let stopTick = null, usedRate = 0, usedShape = shape();
 function setRate() {
@@ -349,17 +401,17 @@ attempt("start", watch);
 every(1, () => { if (awake || visible) watch(); });
 let quarter = 0;
 every(0.25, () => {
-  if (!on || (!awake && ++quarter % (dark ? 4 : 2))) return;       // asleep (in an app for a while, or locked): less often is enough
+  if (!ready() || (!awake && ++quarter % (dark ? 4 : 2))) return;       // asleep (in an app for a while, or locked): less often is enough
   const before = visible; look();
   if (visible && !before) attempt("watch", watch);      // back on the home screen: at once
   else if (visible) check();
 });
 onPrefs(() => { setRate(); if (shape() === usedShape) return; usedShape = shape();
-  for (const f of faces) if (f.key !== null) attempt("shape", () => { f.size = 0; place(f); });
+  for (const f of faces) if (f.key !== null) attempt("shape", () => redo(f));
 });
 onSwitch(state => {
   on = state;
-  wait = 0; misses = 0;
+  wait = 0; misses = 0; faults = []; rests = 0; restUntil = 0; aside = [];
   if (on) { attempt("start", watch); }
   else { sleep(); for (const f of faces) attempt("remove", () => detach(f)); }
 });
