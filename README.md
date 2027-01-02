@@ -58,6 +58,7 @@ It cannot prevent conflicts between two other tweaks.
 - Includes no Apple artwork. It uses the Safari icon already on your iPhone.
 - The needle shape is fitted to the iOS 27 icon.
 - Pauses while an app is open or the iPhone is locked.
+- Works on the Home Screen, in the dock, in folders and in the App Library. The tiny icons inside a closed folder or group stay still.
 
 ## Known limits
 

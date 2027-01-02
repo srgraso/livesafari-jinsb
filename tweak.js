@@ -6,7 +6,7 @@
 //   2, 3. the middle, upper and lower half: a narrow clean strip of the dial, from the left and from the right of it,
 //      stretched sideways. The colour of the dial changes only from top to bottom, so nothing of the shadow is left.
 //   4. the needle itself, which turns. The dial and its marks stay where they are.
-const SAFARI = "com.apple.mobilesafari", MAX_FACES = 3, REST = 45;
+const SAFARI = "com.apple.mobilesafari", MAX_FACES = 4, REST = 45;
 let on = true, awake = false, faces = [], lastAngle = null, resting = false;
 
 // A failure in one step is logged once and does not stop the rest. Many of them in a short time mean that something is
@@ -182,12 +182,35 @@ function settle(face) {
 function place(face) {
   const b = face.image.bounds(); return b[2] > 0 && b[3] > 0 && draw(face, b[2], b[3]);
 }
+// Is the icon within the window, or on another page, in a closed App Library, scrolled away?
+function onScreen(f) {
+  const win = f.image.window(); if (!win) return false;
+  const r = f.image.convertRect_toView_(f.image.bounds(), null), b = win.bounds();
+  return r[0] + r[2] > 0 && r[0] < b[2] && r[1] + r[3] > 0 && r[1] < b[3];
+}
+// Safari can be in several places: a page or the dock, the App Library, a folder. While no compass is on the screen,
+// look whether another Safari icon is, at first soon and then less and less often. (No needle can be seen to stutter then.)
+let seekAt = 0, seeks = 0;
+function follow() {
+  let any = false, attached = false;
+  for (const f of faces) {
+    if (f.key === null) continue;
+    attached = true;
+    const s = attempt("on screen", () => onScreen(f), true);
+    if (s && !f.seen) attempt("turn", () => turn(f, current()));
+    f.seen = s; any = any || s;
+  }
+  if (any || !attached) { seeks = 0; seekAt = 0; return; }
+  const t = Date.now(); if (t < seekAt) return;
+  seekAt = t + Math.min(30000, 1000 * 2 ** seeks++);
+  scan();
+}
 const styleOf = image => can(image, "traitCollection") ? image.traitCollection().userInterfaceStyle() : null;
 const editingOf = v => can(v, "isEditing") ? !!v.isEditing() : false;
 function attach(iconView) {
   const key = iconView.hash(); if (faces.some(f => f.key === key)) return;
   let face = faces.find(f => f.key === null);
-  if (!face && faces.length >= MAX_FACES) return;
+  if (!face && faces.length >= MAX_FACES) { face = faces.find(f => !f.seen); if (!face) return; detach(face); }
   const image = imageView(iconView); if (!image) { log("no image view in", iconView); return; }
   if (themed(iconView, image)) {
     if (!aside.some(a => a.iconView.hash() === key)) { aside.push({ iconView, image }); log("another tweak has changed the Safari icon: no compass on it"); }
@@ -197,13 +220,13 @@ function attach(iconView) {
     const host = cls("UIView").alloc().initWithFrame_([0, 0, 1, 1]);
     host.setUserInteractionEnabled_(false); host.setClipsToBounds_(true);
     whenGone(host, "removeFromSuperview", 0);           // SpringBoard's own icon is back if the app goes away
-    face = { host, key: null, iconView: null, image: null, parts: [], image0: null, size: 0, layer: null, angle: 0, move: null, w: 0, t0: 0, from: 0, speed: 0, unsettled: 0, style: null, editing: false, lost: 0 };
+    face = { host, key: null, iconView: null, image: null, parts: [], image0: null, size: 0, layer: null, angle: 0, move: null, w: 0, t0: 0, from: 0, speed: 0, unsettled: 0, style: null, editing: false, lost: 0, seen: true };
     faces.push(face);
   }
   face.image = image; resetDial(face);
   if (!place(face)) { face.image = null; log("no picture of the icon in", image); return; }
   image.addSubview_(face.host); turn(face, current(), true);     // a face used before still has its old angle
-  face.key = key; face.iconView = iconView; face.style = styleOf(image); face.editing = editingOf(iconView); face.lost = 0;
+  face.key = key; face.iconView = iconView; face.style = styleOf(image); face.editing = editingOf(iconView); face.lost = 0; face.seen = onScreen(face);
   log("compass on the Safari icon");
 }
 function detach(face) {
@@ -214,7 +237,7 @@ function consider(v) { attempt("icon", () => { if (isSafari(v.icon())) attach(v)
 function scan() {
   const all = views("SBIconView"); all.forEach(consider);
   if (all.length < 64 || faces.some(f => f.key !== null)) return;
-  // views() stops at 64: with more icons than that, go through the pages one by one
+  // views() has a limit (64 in older versions of jinsb): with more icons than that, go through the pages one by one
   const kind = cls("SBIconView");
   for (const list of views("SBIconListView")) for (const v of list.subviews()) if (v.isKindOfClass_(kind)) consider(v);
 }
@@ -319,7 +342,7 @@ function read1(t) {
   if (!trusted) return;
   silent = 0;
   lastAngle = angle; lastMove = t;
-  for (const f of faces) if (f.key !== null) attempt("turn", () => turn(f, angle));
+  for (const f of faces) if (f.key !== null && f.seen) attempt("turn", () => turn(f, angle));
 }
 
 // ---------------- once a second: is the compass in place, can it be seen? ----------------
@@ -404,7 +427,7 @@ every(0.25, () => {
   if (!ready() || (!awake && ++quarter % (dark ? 4 : 2))) return;       // asleep (in an app for a while, or locked): less often is enough
   const before = visible; look();
   if (visible && !before) attempt("watch", watch);      // back on the home screen: at once
-  else if (visible) check();
+  else if (visible) { check(); follow(); }
 });
 onPrefs(() => { setRate(); if (shape() === usedShape) return; usedShape = shape();
   for (const f of faces) if (f.key !== null) attempt("shape", () => redo(f));
