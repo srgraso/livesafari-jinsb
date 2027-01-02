@@ -70,16 +70,21 @@ function checkAside() {
   }, false));
 }
 // Put the compass on anew, a moment later: by then the old one is off the screen and not in the new picture.
-function later(iconView) { after(0.25, () => { if (ready()) consider(iconView); }); }
+function later(iconView) { after(0.45, () => { if (ready()) consider(iconView); }); }
 function redo(face) { const v = face.iconView; detach(face); later(v); }
 
 // ---------------- the dial ----------------
 const resetDial = f => { f.image0 = null; f.size = 0; };
 // A view with the picture of the icon: its image, else a snapshot of what is on screen, else the system's icon image.
-function picture(image) {
+function picture(image, again) {
   const view = img => cls("UIImageView").alloc().initWithImage_(img);
   if (can(image, "contentsImage")) { const img = image.contentsImage(); if (img) return { from: "contentsImage", id: img.hash(), make: () => view(img) }; }
-  if (can(image, "snapshotViewAfterScreenUpdates:")) { const v = image.snapshotViewAfterScreenUpdates_(false); if (v) return { from: "snapshot", id: "snapshot", make: () => image.snapshotViewAfterScreenUpdates_(false) }; }
+  if (can(image, "snapshotViewAfterScreenUpdates:")) {
+    // An icon that has had a compass before: its last picture on screen may still show that one, so draw it anew first.
+    const take = () => image.snapshotViewAfterScreenUpdates_(again) || image.snapshotViewAfterScreenUpdates_(true);
+    const first = take(); let used = false;
+    if (first) return { from: "snapshot", id: "snapshot", make: () => { if (used) return take(); used = true; return first; } };
+  }
   const kind = cls("UIImage");
   if (can(kind, "_applicationIconImageForBundleIdentifier:format:scale:")) {
     const img = kind.call("_applicationIconImageForBundleIdentifier:format:scale:", SAFARI, 2, device.scale || 3);
@@ -119,7 +124,7 @@ function cut(view, path) {
 }
 function draw(face, w, h) {
   const kept = face.image0 === "snapshot" && face.parts.length;          // a new one would show the turned needle
-  const pic = kept ? { from: "snapshot", id: "snapshot" } : picture(face.image); if (!pic) return false;
+  const pic = kept ? { from: "snapshot", id: "snapshot" } : picture(face.image, face.again); if (!pic) return false;
   if (pic.id === face.image0 && face.size === w) return true;
   const host = face.host, old = face.parts, parts = kept ? old : [pic.make(), pic.make(), pic.make(), pic.make()], [mirror, upper, lower, needle] = parts;
   const x = w / 2, y = h / 2, hub = percent("nhub", 5.7) * w, length = percent("nreach", 37) * w, away = 0.2 * w, middle = 0.2 * w, stretch = 8;
@@ -216,20 +221,27 @@ function attach(iconView) {
     if (!aside.some(a => a.iconView.hash() === key)) { aside.push({ iconView, image }); log("another tweak has changed the Safari icon: no compass on it"); }
     return;
   }
+  // The picture must never show a compass of our own: take away what is there, and wait until it is off the screen.
+  const imageKey = image.hash(), other = faces.find(f => f.key !== null && f.imageKey === imageKey);
+  if (other) detach(other);                             // SpringBoard has given this image view to another icon view
+  for (let stray = image.viewWithTag_(HOST_TAG), n = 0; stray && n < 4; stray = image.viewWithTag_(HOST_TAG), n++) { stray.removeFromSuperview(); cleared[imageKey] = Date.now(); }
+  if (Date.now() - (cleared[imageKey] || 0) < 400) { later(iconView); return; }
   if (!face) {
     const host = cls("UIView").alloc().initWithFrame_([0, 0, 1, 1]);
-    host.setUserInteractionEnabled_(false); host.setClipsToBounds_(true);
+    host.setTag_(HOST_TAG); host.setUserInteractionEnabled_(false); host.setClipsToBounds_(true);
     whenGone(host, "removeFromSuperview", 0);           // SpringBoard's own icon is back if the app goes away
-    face = { host, key: null, iconView: null, image: null, parts: [], image0: null, size: 0, layer: null, angle: 0, move: null, w: 0, t0: 0, from: 0, speed: 0, unsettled: 0, style: null, editing: false, lost: 0, seen: true };
+    face = { host, key: null, iconView: null, image: null, parts: [], image0: null, size: 0, layer: null, angle: 0, move: null, w: 0, t0: 0, from: 0, speed: 0, unsettled: 0, style: null, editing: false, lost: 0, seen: true, imageKey: 0, again: false };
     faces.push(face);
   }
-  face.image = image; resetDial(face);
+  face.image = image; face.imageKey = imageKey; face.again = imageKey in cleared; resetDial(face);
   if (!place(face)) { face.image = null; log("no picture of the icon in", image); return; }
   image.addSubview_(face.host); turn(face, current(), true);     // a face used before still has its old angle
   face.key = key; face.iconView = iconView; face.style = styleOf(image); face.editing = editingOf(iconView); face.lost = 0; face.seen = onScreen(face);
   log("compass on the Safari icon");
 }
+const HOST_TAG = 0x4C5346, cleared = {};                // image views that have had a compass, and when it was taken off
 function detach(face) {
+  if (face.imageKey) cleared[face.imageKey] = Date.now();
   face.key = null; face.iconView = null; face.image = null;
   face.host.removeFromSuperview();
 }
