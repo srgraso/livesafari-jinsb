@@ -23,12 +23,13 @@ A jailbreak is not needed. This is not a `.deb`, so it does not work in Sileo or
 3. Open the source and install **LiveSafari**.
 4. Tap **Inject**, then go back to the Home Screen and leave jinsb open in the background.
 
-The compass goes away if you close jinsb or respring. Open jinsb and inject again to bring it back.
+The compass goes away after a respring or restart: open jinsb and inject again to bring it back. Recent versions of jinsb keep it running even when the app is closed; with older ones, leave jinsb open in the background.
 
 ## Update
 
 1. Pull down in **Sources** and tap **Update**.
 2. Close jinsb completely, open it and tap **Inject**. Until then the old version keeps running.
+3. Go back to the Home Screen. The compass appears after about a second or two.
 
 ## Settings
 
